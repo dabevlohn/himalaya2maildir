@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' himalaya-maildir/Cargo.toml | head -n 1)"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           tag="${RELEASE_TAG}"
           case "$tag" in
             himalaya-maildir-v*) tag_version="${tag#himalaya-maildir-v}" ;;
@@ -50,7 +50,7 @@ jobs:
               ;;
           esac
           if [ "$tag_version" != "$version" ]; then
-            echo "::error::Tag '$tag' does not match himalaya-maildir/Cargo.toml version '$version'"
+            echo "::error::Tag '$tag' does not match Cargo.toml version '$version'"
             exit 1
           fi
           echo "Releasing himalaya-maildir $version from tag $tag"
@@ -134,8 +134,8 @@ jobs:
           set -euo pipefail
           stage="stage/himalaya-maildir-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$stage" dist
-          install -m 0755 "himalaya-maildir/target/${{ matrix.target }}/release/himalaya-maildir" "$stage/"
-          cp himalaya-maildir/README.md LICENSE "$stage/"
+          install -m 0755 "target/${{ matrix.target }}/release/himalaya-maildir" "$stage/"
+          cp README.md LICENSE "$stage/"
           tar -C stage -czf "dist/himalaya-maildir-${RELEASE_TAG}-${{ matrix.target }}.tar.gz" "$(basename "$stage")"
 
       - name: Package (Windows)
@@ -147,8 +147,8 @@ jobs:
           $stage = "stage/himalaya-maildir-$tag-$target"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "himalaya-maildir/target/$target/release/himalaya-maildir.exe" $stage
-          Copy-Item "himalaya-maildir/README.md" $stage
+          Copy-Item "target/$target/release/himalaya-maildir.exe" $stage
+          Copy-Item "README.md" $stage
           Copy-Item "LICENSE" $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/himalaya-maildir-$tag-$target.zip"
 
