@@ -29,33 +29,48 @@ if [ -n "$FAKE_LOG" ]; then
   printf '%s\n' "$*" >> "$FAKE_LOG"
 fi
 case "$*" in
-  *"mailbox list"*)
-    printf '%s' '{{"mailboxes":[{{"id":"INBOX","name":"INBOX","role":"inbox"}},{{"id":"Sent","name":"Sent","role":"sent"}}],"errors":[]}}'
-    ;;
-  *"envelope list"*)
-    case "$*" in
-      *"--mailbox=INBOX"*"--page-token 2"*)
-        printf '%s' '{{"envelopes":[{{"id":"m1","messageId":"one@example.org","flags":[{{"raw":"\\Seen","iana":"seen"}},{{"raw":"\\Flagged","iana":"flagged"}}]}}],"nextPage":null,"errors":[]}}'
-        ;;
-      *"--mailbox=INBOX"*)
-        printf '%s' '{{"envelopes":[{{"id":"m2","messageId":"two@example.org","flags":{inbox_two_flags}}}],"nextPage":"2","errors":[]}}'
-        ;;
-      *"--mailbox=Sent"*)
-        printf '%s' '{{"envelopes":[{{"id":"m3","messageId":"three@example.org","flags":[{{"raw":"\\Seen","iana":"seen"}},{{"raw":"\\Answered","iana":"answered"}}]}},{{"id":"m4","messageId":null,"flags":[]}}],"nextPage":null,"errors":[]}}'
-        ;;
-      *)
-        printf '%s' '{{"envelopes":[],"nextPage":null,"errors":[]}}'
-        ;;
-    esac
-    ;;
-  *"message read"*)
-    case "$*" in
-      *"m1"*) printf '%s' '{m1}' ;;
-      *"m2"*) printf '%s' '{m2}' ;;
-      *"m3"*) printf '%s' '{m3}' ;;
-      *"m4"*) printf '%s' '{m4}' ;;
-      *) exit 1 ;;
-    esac
+  *" repl")
+    while IFS= read -r line; do
+      if [ -n "$FAKE_LOG" ]; then
+        printf '%s\n' "$line" >> "$FAKE_LOG"
+      fi
+      case "$line" in
+        *"mailbox list"*)
+          printf '%s\n' '{{"mailboxes":[{{"id":"INBOX","name":"INBOX","role":"inbox"}},{{"id":"Sent","name":"Sent","role":"sent"}}],"errors":[]}}'
+          ;;
+        *"envelope list"*)
+          case "$line" in
+            *INBOX*)
+              case "$line" in
+                *page-token*2*)
+                  printf '%s\n' '{{"envelopes":[{{"id":"m1","messageId":"one@example.org","flags":[{{"raw":"\\Seen","iana":"seen"}},{{"raw":"\\Flagged","iana":"flagged"}}]}}],"nextPage":null,"errors":[]}}'
+                  ;;
+                *)
+                  printf '%s\n' '{{"envelopes":[{{"id":"m2","messageId":"two@example.org","flags":{inbox_two_flags}}}],"nextPage":"2","errors":[]}}'
+                  ;;
+              esac
+              ;;
+            *Sent*)
+              printf '%s\n' '{{"envelopes":[{{"id":"m3","messageId":"three@example.org","flags":[{{"raw":"\\Seen","iana":"seen"}},{{"raw":"\\Answered","iana":"answered"}}]}},{{"id":"m4","messageId":null,"flags":[]}}],"nextPage":null,"errors":[]}}'
+              ;;
+          esac
+          ;;
+        *"message read"*)
+          case "$line" in
+            *m1*) printf '%s\n' '{m1}' ;;
+            *m2*) printf '%s\n' '{m2}' ;;
+            *m3*) printf '%s\n' '{m3}' ;;
+            *m4*) printf '%s\n' '{m4}' ;;
+            *) echo "unexpected message read: $line" >&2; exit 1 ;;
+          esac
+          ;;
+        *"quit"*|*"exit"*) exit 0 ;;
+        *)
+          echo "unexpected repl line: $line" >&2
+          exit 1
+          ;;
+      esac
+    done
     ;;
   *)
     echo "unexpected invocation: $*" >&2
@@ -134,7 +149,11 @@ fn syncs_pages_flags_and_deduplicates() {
         .iter()
         .find(|path| path.parent().unwrap().ends_with("new"))
         .unwrap();
-    assert!(!unseen.file_name().unwrap().to_string_lossy().contains(":2,"));
+    assert!(!unseen
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .contains(":2,"));
     assert_eq!(fs::read(unseen).unwrap(), M2.as_bytes());
 
     let sent_files = files_in(&dest.join("Sent"));
@@ -160,7 +179,12 @@ fn syncs_pages_flags_and_deduplicates() {
     assert_eq!(files_in(&dest.join("INBOX")).len(), 2);
     assert_eq!(files_in(&dest.join("Sent")).len(), 2);
     let calls = fs::read_to_string(&log).unwrap();
-    let reads: Vec<_> = calls.lines().filter(|line| line.contains("message read")).collect();
+    let repl_invocations = calls.lines().filter(|line| line.ends_with(" repl")).count();
+    assert_eq!(repl_invocations, 1, "{calls}");
+    let reads: Vec<_> = calls
+        .lines()
+        .filter(|line| line.contains("message read"))
+        .collect();
     assert_eq!(reads.len(), 1, "{calls}");
     assert!(reads[0].contains("m4"), "{calls}");
 }
@@ -181,10 +205,7 @@ fn updates_flags_on_existing_messages() {
         .clone();
 
     // Same mailbox, but the second message is now seen on the server.
-    let script = write_fake_himalaya(
-        tmp.path(),
-        r#"[{"raw":"\\Seen","iana":"seen"}]"#,
-    );
+    let script = write_fake_himalaya(tmp.path(), r#"[{"raw":"\\Seen","iana":"seen"}]"#);
     let output = run(&dest, &script, &log, &[]);
     assert!(
         output.status.success(),
@@ -200,8 +221,12 @@ fn updates_flags_on_existing_messages() {
     assert!(after
         .iter()
         .all(|path| path.parent().unwrap().ends_with("cur")));
-    assert!(after.iter().any(|path| path.to_string_lossy().ends_with(":2,S")));
-    assert!(after.iter().any(|path| path.to_string_lossy().ends_with(":2,FS")));
+    assert!(after
+        .iter()
+        .any(|path| path.to_string_lossy().ends_with(":2,S")));
+    assert!(after
+        .iter()
+        .any(|path| path.to_string_lossy().ends_with(":2,FS")));
 }
 
 #[test]

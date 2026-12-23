@@ -113,10 +113,7 @@ impl MaildirStore {
 
                 match message_key_of_file(&path) {
                     Ok(key) => {
-                        result
-                            .files
-                            .entry(key)
-                            .or_insert(ExistingFile { path });
+                        result.files.entry(key).or_insert(ExistingFile { path });
                     }
                     Err(err) => result
                         .warnings
@@ -132,12 +129,7 @@ impl MaildirStore {
     ///
     /// Messages without flags go to `new/<unique>`, anything carrying a
     /// flag goes to `cur/<unique>:2,<flags>`.
-    pub fn write_message(
-        &self,
-        mailbox_dir: &Path,
-        flags: &str,
-        raw: &[u8],
-    ) -> Result<PathBuf> {
+    pub fn write_message(&self, mailbox_dir: &Path, flags: &str, raw: &[u8]) -> Result<PathBuf> {
         if self.dry_run {
             return Ok(mailbox_dir.join("new").join("<dry-run>"));
         }
@@ -556,20 +548,29 @@ mod tests {
             normalize_message_id("  <abc@example.org> \r\n").as_deref(),
             Some("abc@example.org")
         );
-        assert_eq!(normalize_message_id("abc@example.org").as_deref(), Some("abc@example.org"));
+        assert_eq!(
+            normalize_message_id("abc@example.org").as_deref(),
+            Some("abc@example.org")
+        );
         assert_eq!(normalize_message_id(" <> "), None);
     }
 
     #[test]
     fn extracts_folded_message_id_from_headers() {
         let raw = b"From: a@b\r\nMessage-ID:\r\n <folded@example.org>\r\nSubject: hi\r\n\r\nbody";
-        assert_eq!(message_id_from_raw(raw).as_deref(), Some("folded@example.org"));
+        assert_eq!(
+            message_id_from_raw(raw).as_deref(),
+            Some("folded@example.org")
+        );
     }
 
     #[test]
     fn keys_match_between_envelope_and_raw_message() {
         let raw = b"From: a@b\nMessage-ID: <same@example.org>\n\nbody";
-        assert_eq!(message_id_key("same@example.org").as_deref(), Some("msgid:same@example.org"));
+        assert_eq!(
+            message_id_key("same@example.org").as_deref(),
+            Some("msgid:same@example.org")
+        );
         assert_eq!(raw_message_key(raw), "msgid:same@example.org");
 
         let no_id = b"From: a@b\nSubject: no id\n\nbody";
@@ -593,7 +594,10 @@ mod tests {
     fn encodes_mailbox_names_as_safe_unique_components() {
         assert_eq!(encode_mailbox_name("INBOX"), "INBOX");
         assert_eq!(encode_mailbox_name("Sent"), "Sent");
-        assert_eq!(encode_mailbox_name("[Gmail]/All Mail"), "%5BGmail%5D%2FAll%20Mail");
+        assert_eq!(
+            encode_mailbox_name("[Gmail]/All Mail"),
+            "%5BGmail%5D%2FAll%20Mail"
+        );
         assert_eq!(encode_mailbox_name(".."), "%2E.");
         assert!(!encode_mailbox_name("..").starts_with('.'));
         assert_eq!(encode_mailbox_name("A/B"), "A%2FB");

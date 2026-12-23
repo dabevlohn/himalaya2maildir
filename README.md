@@ -94,6 +94,17 @@ pollute JSON output. Per-message failures are reported and the remaining
 messages continue; the command exits with status `1` if any message
 failed.
 
+## Performance
+
+All commands of one sync run are sent through a single long-lived
+`himalaya repl` process (`himalaya --log-level off --json repl`). The
+account's mail-server connection is opened once and reused for every
+listing page and every `message read --raw`, instead of starting a new
+Himalaya process, TLS connection and login for each message. This makes
+fetching hundreds of messages take seconds rather than minutes, even
+though each message is still an individual `message read` call over the
+persistent session.
+
 ## notmuch
 
 Point notmuch's `mail_root` at the destination directory:

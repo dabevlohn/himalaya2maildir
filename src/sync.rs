@@ -5,10 +5,8 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Result};
 
 use crate::{
-    himalaya::{Envelope, Himalaya, ItemError},
-    maildir::{
-        maildir_flags, message_id_key, raw_message_key, FlagUpdate, MaildirStore,
-    },
+    himalaya::{Envelope, HimalayaClient, ItemError},
+    maildir::{maildir_flags, message_id_key, raw_message_key, FlagUpdate, MaildirStore},
 };
 
 /// Options controlling one sync run.
@@ -55,7 +53,7 @@ impl MailboxStats {
 
 /// Synchronizes one mailbox into its own Maildir directory.
 pub fn sync_mailbox(
-    client: &Himalaya,
+    client: &mut impl HimalayaClient,
     store: &MaildirStore,
     mailbox_arg: &str,
     mailbox_name: &str,
@@ -75,7 +73,8 @@ pub fn sync_mailbox(
     let mut page_token: Option<String> = None;
 
     loop {
-        let page = client.list_envelopes_page(mailbox_arg, options.page_size, page_token.as_deref())?;
+        let page =
+            client.list_envelopes_page(mailbox_arg, options.page_size, page_token.as_deref())?;
 
         for error in &page.errors {
             report_item_error("envelope list error", error);
@@ -117,7 +116,7 @@ pub fn sync_mailbox(
 
 #[allow(clippy::too_many_arguments)]
 fn process_envelope(
-    client: &Himalaya,
+    client: &mut impl HimalayaClient,
     store: &MaildirStore,
     mailbox_dir: &std::path::Path,
     mailbox_arg: &str,
@@ -128,10 +127,7 @@ fn process_envelope(
 ) -> Result<()> {
     let flags = maildir_flags(&envelope.flags);
 
-    let known_key = envelope
-        .message_id
-        .as_deref()
-        .and_then(message_id_key);
+    let known_key = envelope.message_id.as_deref().and_then(message_id_key);
 
     if let Some(key) = &known_key {
         if let Some(file) = existing.get_mut(key) {
@@ -228,11 +224,7 @@ fn update_existing(
                     );
                 }
             } else if options.verbose {
-                eprintln!(
-                    "updated flags of {} -> {}",
-                    envelope_id,
-                    new_path.display()
-                );
+                eprintln!("updated flags of {} -> {}", envelope_id, new_path.display());
             }
             file.path = new_path;
             stats.updated += 1;

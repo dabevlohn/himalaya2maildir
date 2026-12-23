@@ -1,15 +1,10 @@
-use std::{
-    collections::HashSet,
-    env,
-    path::PathBuf,
-    process::ExitCode,
-};
+use std::{collections::HashSet, env, path::PathBuf, process::ExitCode};
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 
 use himalaya_maildir::{
-    himalaya::Himalaya,
+    himalaya::{Himalaya, HimalayaClient},
     maildir::MaildirStore,
     sync::{sync_mailbox, MailboxStats, SyncOptions},
 };
@@ -85,11 +80,14 @@ fn run() -> Result<ExitCode> {
         );
     }
 
-    let client = Himalaya::new(cli.himalaya.into_os_string())
+    let himalaya = Himalaya::new(cli.himalaya.into_os_string())
         .with_config(cli.config)
         .with_account(cli.account);
+    // One persistent REPL process keeps the account's mail-server
+    // connection open for every listing and message read.
+    let mut client = himalaya.start_session()?;
 
-    let targets = resolve_targets(&client, &cli.mailboxes)?;
+    let targets = resolve_targets(&mut client, &cli.mailboxes)?;
     if targets.is_empty() {
         bail!("no mailboxes to sync");
     }
@@ -116,14 +114,10 @@ fn run() -> Result<ExitCode> {
                 store.mailbox_dir(&target.name).display()
             );
         }
-        let stats = sync_mailbox(&client, &store, &target.arg, &target.name, &options)?;
+        let stats = sync_mailbox(&mut client, &store, &target.arg, &target.name, &options)?;
         total.add(&stats);
         if !cli.quiet {
-            println!(
-                "{}: {}",
-                target.name,
-                format_stats(&stats, cli.dry_run)
-            );
+            println!("{}: {}", target.name, format_stats(&stats, cli.dry_run));
         }
     }
 
@@ -165,7 +159,7 @@ fn format_stats(stats: &MailboxStats, dry_run: bool) -> String {
     )
 }
 
-fn resolve_targets(client: &Himalaya, requested: &[String]) -> Result<Vec<Target>> {
+fn resolve_targets(client: &mut impl HimalayaClient, requested: &[String]) -> Result<Vec<Target>> {
     let mut targets = Vec::new();
     let mut seen = HashSet::new();
 
