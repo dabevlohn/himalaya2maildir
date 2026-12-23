@@ -120,6 +120,25 @@ fetching hundreds of messages take seconds rather than minutes, even
 though each message is still an individual `message read` call over the
 persistent session.
 
+## Releases
+
+Releases are built automatically by GitHub Actions
+(`.github/workflows/release.yml`). Push a tag matching the crate version,
+for example `v0.1.0` or `himalaya-maildir-v0.1.0`:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow checks formatting, runs tests and clippy, builds release
+binaries for Linux (x86_64 glibc/musl, aarch64 glibc), macOS (x86_64 and
+aarch64) and Windows (x86_64), and publishes a GitHub Release with
+`tar.gz`/`zip` archives and `SHA256SUMS.txt`.
+
+It can also be started manually from **Actions → Release → Run workflow**
+by supplying a tag (and optionally marking the release as a draft).
+
 ## notmuch
 
 Point notmuch's `mail_root` at the destination directory:
