@@ -64,6 +64,16 @@ case "$*" in
             *) echo "unexpected message read: $line" >&2; exit 1 ;;
           esac
           ;;
+        *"message delete"*)
+          case "$line" in
+            *m1*m2*|*m2*m1*|*m2*m3*|*m3*m2*|*m1*m3*|*m3*m1*)
+              echo "unexpected mixed delete: $line" >&2; exit 1
+              ;;
+            *m1*) printf '%s\n' '{{"action":"moved-to-trash","count":1,"ids":["m1"],"queued":false,"errors":[]}}' ;;
+            *m3*) printf '%s\n' '{{"action":"moved-to-trash","count":1,"ids":["m3"],"queued":false,"errors":[]}}' ;;
+            *) echo "unexpected message delete: $line" >&2; exit 1 ;;
+          esac
+          ;;
         *"quit"*|*"exit"*) exit 0 ;;
         *)
           echo "unexpected repl line: $line" >&2
@@ -241,4 +251,74 @@ fn dry_run_does_not_touch_destination() {
     assert!(!dest.exists());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("4 would fetch"), "{stdout}");
+}
+
+#[test]
+fn delete_read_removes_only_seen_messages_after_storing() {
+    let tmp = tempdir().unwrap();
+    let script = write_fake_himalaya(tmp.path(), "[]");
+    let log = tmp.path().join("calls.log");
+    let dest = tmp.path().join("mail");
+
+    let output = run(&dest, &script, &log, &["--delete-read"]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("4 fetched, 0 flags updated, 2 deleted"),
+        "{stdout}"
+    );
+
+    // All messages are still stored locally.
+    assert_eq!(files_in(&dest.join("INBOX")).len(), 2);
+    assert_eq!(files_in(&dest.join("Sent")).len(), 2);
+
+    let calls = fs::read_to_string(&log).unwrap();
+    let deletes: Vec<_> = calls
+        .lines()
+        .filter(|line| line.contains("message delete"))
+        .collect();
+    assert_eq!(deletes.len(), 2, "{calls}");
+    assert!(
+        deletes
+            .iter()
+            .any(|line| line.contains("m1") && !line.contains("m2")),
+        "{calls}"
+    );
+    assert!(
+        deletes
+            .iter()
+            .any(|line| line.contains("m3") && !line.contains("m4")),
+        "{calls}"
+    );
+    assert!(
+        !calls.contains("message delete --mailbox INBOX 'm2'"),
+        "{calls}"
+    );
+
+    // Deletions are deferred until every page of the mailbox has been listed.
+    let second_page_pos = calls.find("--page-token '2'").unwrap();
+    let inbox_delete_pos = calls.find("message delete --mailbox 'INBOX' 'm1'").unwrap();
+    assert!(inbox_delete_pos > second_page_pos, "{calls}");
+}
+
+#[test]
+fn dry_run_delete_read_does_not_delete() {
+    let tmp = tempdir().unwrap();
+    let script = write_fake_himalaya(tmp.path(), "[]");
+    let log = tmp.path().join("calls.log");
+    let dest = tmp.path().join("would-be-mail");
+
+    let output = run(&dest, &script, &log, &["--dry-run", "--delete-read"]);
+    assert!(output.status.success());
+    assert!(!dest.exists());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("4 would fetch"), "{stdout}");
+    assert!(stdout.contains("2 would delete"), "{stdout}");
+    let calls = fs::read_to_string(&log).unwrap();
+    assert!(!calls.contains("message delete"), "{calls}");
 }

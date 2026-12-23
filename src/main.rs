@@ -37,7 +37,13 @@ struct Cli {
     #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..))]
     page_size: u32,
 
-    /// Show what would be fetched or renamed without touching disk
+    /// Delete messages marked as read (seen) on the server after they are
+    /// safely stored locally
+    #[arg(long = "delete-read", visible_alias = "delete-seen")]
+    delete_read: bool,
+
+    /// Show what would be fetched, renamed or deleted without changing
+    /// local or server state
     #[arg(long)]
     dry_run: bool,
 
@@ -101,6 +107,7 @@ fn run() -> Result<ExitCode> {
     let options = SyncOptions {
         page_size: cli.page_size,
         dry_run: cli.dry_run,
+        delete_read: cli.delete_read,
         verbose: cli.verbose,
         quiet: cli.quiet,
     };
@@ -153,8 +160,13 @@ fn format_stats(stats: &MailboxStats, dry_run: bool) -> String {
     } else {
         format!("{} flags updated", stats.updated)
     };
+    let deleted = if dry_run {
+        format!("{} would delete", stats.deleted)
+    } else {
+        format!("{} deleted", stats.deleted)
+    };
     format!(
-        "{fetched}, {updated}, {} unchanged, {} failed",
+        "{fetched}, {updated}, {deleted}, {} unchanged, {} failed",
         stats.unchanged, stats.failed
     )
 }

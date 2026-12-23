@@ -9,11 +9,15 @@ use crate::{
     maildir::{maildir_flags, message_id_key, raw_message_key, FlagUpdate, MaildirStore},
 };
 
+/// Maximum number of ids per `himalaya message delete` command.
+const DELETE_BATCH_SIZE: usize = 100;
+
 /// Options controlling one sync run.
 #[derive(Clone, Debug)]
 pub struct SyncOptions {
     pub page_size: u32,
     pub dry_run: bool,
+    pub delete_read: bool,
     pub verbose: bool,
     pub quiet: bool,
 }
@@ -23,6 +27,7 @@ impl Default for SyncOptions {
         Self {
             page_size: 100,
             dry_run: false,
+            delete_read: false,
             verbose: false,
             quiet: false,
         }
@@ -36,9 +41,12 @@ pub struct MailboxStats {
     pub fetched: usize,
     /// Existing messages whose Maildir flags were renamed.
     pub updated: usize,
+    /// Read messages deleted from the server (or that would be deleted in
+    /// dry-run mode).
+    pub deleted: usize,
     /// Existing messages left untouched.
     pub unchanged: usize,
-    /// Messages or listing entries that could not be handled.
+    /// Messages, deletions or listing entries that could not be handled.
     pub failed: usize,
 }
 
@@ -46,6 +54,7 @@ impl MailboxStats {
     pub fn add(&mut self, other: &MailboxStats) {
         self.fetched += other.fetched;
         self.updated += other.updated;
+        self.deleted += other.deleted;
         self.unchanged += other.unchanged;
         self.failed += other.failed;
     }
@@ -71,6 +80,8 @@ pub fn sync_mailbox(
 
     let mut seen_tokens = HashSet::new();
     let mut page_token: Option<String> = None;
+    let mut pending_deletes = Vec::new();
+    let mut queued_delete_ids = HashSet::new();
 
     loop {
         let page =
@@ -82,7 +93,7 @@ pub fn sync_mailbox(
         }
 
         for envelope in &page.envelopes {
-            if let Err(err) = process_envelope(
+            match process_envelope(
                 client,
                 store,
                 &mailbox_dir,
@@ -92,11 +103,30 @@ pub fn sync_mailbox(
                 options,
                 &mut stats,
             ) {
-                eprintln!(
-                    "error: mailbox `{mailbox_name}`, message `{}`: {err:#}",
-                    envelope.id
-                );
-                stats.failed += 1;
+                Ok(()) => {
+                    // Only delete after the message is safely local. Listing
+                    // finishes first so deleting does not shift page tokens.
+                    if options.delete_read && is_seen(envelope) {
+                        if options.dry_run {
+                            stats.deleted += 1;
+                            if options.verbose {
+                                eprintln!(
+                                    "would delete read message {} from mailbox `{mailbox_name}` on server",
+                                    envelope.id
+                                );
+                            }
+                        } else if queued_delete_ids.insert(envelope.id.clone()) {
+                            pending_deletes.push(envelope.id.clone());
+                        }
+                    }
+                }
+                Err(err) => {
+                    eprintln!(
+                        "error: mailbox `{mailbox_name}`, message `{}`: {err:#}",
+                        envelope.id
+                    );
+                    stats.failed += 1;
+                }
             }
         }
 
@@ -111,7 +141,56 @@ pub fn sync_mailbox(
         }
     }
 
+    if !pending_deletes.is_empty() {
+        delete_messages_batched(
+            client,
+            mailbox_arg,
+            mailbox_name,
+            &pending_deletes,
+            options,
+            &mut stats,
+        );
+    }
+
     Ok(stats)
+}
+
+fn is_seen(envelope: &Envelope) -> bool {
+    maildir_flags(&envelope.flags).contains('S')
+}
+
+fn delete_messages_batched(
+    client: &mut impl HimalayaClient,
+    mailbox_arg: &str,
+    mailbox_name: &str,
+    message_ids: &[String],
+    options: &SyncOptions,
+    stats: &mut MailboxStats,
+) {
+    for chunk in message_ids.chunks(DELETE_BATCH_SIZE) {
+        match client.delete_messages(mailbox_arg, chunk) {
+            Ok(result) => {
+                let acted = result.count.max(result.ids.len());
+                stats.deleted += acted;
+                for error in &result.errors {
+                    report_item_error(&format!("delete error in mailbox `{mailbox_name}`"), error);
+                    stats.failed += 1;
+                }
+                if options.verbose {
+                    eprintln!(
+                        "deleted {acted} read message(s) from mailbox `{mailbox_name}` on server"
+                    );
+                }
+            }
+            Err(err) => {
+                eprintln!(
+                    "error: mailbox `{mailbox_name}`: cannot delete {} read message(s) from server: {err:#}",
+                    chunk.len()
+                );
+                stats.failed += chunk.len();
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

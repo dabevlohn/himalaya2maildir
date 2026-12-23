@@ -55,6 +55,9 @@ pub trait HimalayaClient {
 
     /// Fetches the raw RFC 5322 bytes of one message.
     fn read_raw(&mut self, mailbox: &str, message_id: &str) -> Result<Vec<u8>>;
+
+    /// Deletes messages from `mailbox` (`message delete`, trash first).
+    fn delete_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<DeleteResult>;
 }
 
 /// One envelope from `himalaya envelope list --json`.
@@ -136,6 +139,20 @@ pub struct EnvelopePage {
     pub envelopes: Vec<Envelope>,
     #[serde(default)]
     pub next_page: Option<String>,
+    #[serde(default)]
+    pub errors: Vec<ItemError>,
+}
+
+/// Output of `himalaya message delete --json`.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct DeleteResult {
+    /// How many messages were acted on.
+    #[serde(default)]
+    pub count: usize,
+    /// The ids acted on, errored ids left out.
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Per-message failures.
     #[serde(default)]
     pub errors: Vec<ItemError>,
 }
@@ -249,6 +266,23 @@ impl Himalaya {
         decode_raw_message(value)
     }
 
+    /// Deletes messages from `mailbox` (one-shot invocation).
+    pub fn delete_messages(&self, mailbox: &str, message_ids: &[String]) -> Result<DeleteResult> {
+        if message_ids.is_empty() {
+            return Ok(DeleteResult::default());
+        }
+        let mut args = vec![
+            OsString::from("message"),
+            OsString::from("delete"),
+            OsString::from(format!("--mailbox={mailbox}")),
+        ];
+        args.extend(message_ids.iter().cloned().map(OsString::from));
+        let value = self
+            .run_json(&args)
+            .with_context(|| format!("cannot delete messages from `{mailbox}`"))?;
+        parse_delete_result(value)
+    }
+
     fn run_json(&self, args: &[OsString]) -> Result<Value> {
         let output =
             self.command().args(args).output().with_context(|| {
@@ -276,7 +310,7 @@ impl Himalaya {
         // usable items beside its `errors` array.
         if status.code() == Some(3) {
             if let Some(value) = parsed {
-                if value.get("envelopes").is_some() || value.get("mailboxes").is_some() {
+                if value.is_object() {
                     return Ok(value);
                 }
             }
@@ -318,6 +352,10 @@ impl HimalayaClient for Himalaya {
 
     fn read_raw(&mut self, mailbox: &str, message_id: &str) -> Result<Vec<u8>> {
         Himalaya::read_raw(self, mailbox, message_id)
+    }
+
+    fn delete_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<DeleteResult> {
+        Himalaya::delete_messages(self, mailbox, message_ids)
     }
 }
 
@@ -406,6 +444,21 @@ impl HimalayaSession {
             .with_context(|| format!("cannot read message `{message_id}` from `{mailbox}`"))?;
         decode_raw_message(value)
     }
+
+    fn delete_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<DeleteResult> {
+        if message_ids.is_empty() {
+            return Ok(DeleteResult::default());
+        }
+        let mut line = format!("message delete --mailbox {}", shell_quote(mailbox)?);
+        for message_id in message_ids {
+            line.push(' ');
+            line.push_str(&shell_quote(message_id)?);
+        }
+        let value = self
+            .request(&line)
+            .with_context(|| format!("cannot delete messages from `{mailbox}`"))?;
+        parse_delete_result(value)
+    }
 }
 
 impl HimalayaClient for HimalayaSession {
@@ -425,6 +478,10 @@ impl HimalayaClient for HimalayaSession {
     fn read_raw(&mut self, mailbox: &str, message_id: &str) -> Result<Vec<u8>> {
         HimalayaSession::read_raw(self, mailbox, message_id)
     }
+
+    fn delete_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<DeleteResult> {
+        HimalayaSession::delete_messages(self, mailbox, message_ids)
+    }
 }
 
 impl Drop for HimalayaSession {
@@ -440,6 +497,10 @@ impl Drop for HimalayaSession {
 
 fn parse_envelope_page(value: Value) -> Result<EnvelopePage> {
     serde_json::from_value(value).context("invalid JSON output from `himalaya envelope list`")
+}
+
+fn parse_delete_result(value: Value) -> Result<DeleteResult> {
+    serde_json::from_value(value).context("invalid JSON output from `himalaya message delete`")
 }
 
 fn decode_raw_message(value: Value) -> Result<Vec<u8>> {

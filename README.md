@@ -48,6 +48,20 @@ Maildir flag letters (`seen`→`S`, `answered`→`R`, `flagged`→`F`,
   `new/` and `cur/`) without downloading the message again.
 - Writes go through `tmp/` and are renamed atomically.
 
+## Deleting read messages from the server
+
+With `--delete-read` (alias `--delete-seen`), messages whose server flags
+include `seen` are deleted from the server via `himalaya message delete`,
+but only after they are safely stored locally (or already present in the
+destination). Messages that failed to fetch are never deleted. Deletions
+are sent in batches after all listing pages of a mailbox have been
+processed, so pagination stays stable.
+
+Himalaya's `message delete` removes messages trash-first: messages outside
+the trash are moved to it, and messages already in the trash are removed.
+`--dry-run --delete-read` only reports how many read messages would be
+deleted without sending any delete command.
+
 ## Build and usage
 
 ```sh
@@ -85,7 +99,8 @@ himalaya-maildir -m INBOX -m Sent --dry-run --verbose ~/Mail/notmuch
 | `-m, --mailbox <NAME>` | Fetch only this mailbox; repeatable. Default: all mailboxes from `himalaya mailbox list`. |
 | `--himalaya <PATH>` | Himalaya executable (default: `himalaya`, env `HIMALAYA_EXECUTABLE`). |
 | `--page-size <N>` | Envelopes requested per page (default: 100). |
-| `--dry-run` | Show what would be fetched or renamed without writing files. |
+| `--delete-read` | After storing locally, delete messages marked as read (`seen`) on the server (alias: `--delete-seen`). |
+| `--dry-run` | Show what would be fetched, renamed or deleted without changing local or server state. |
 | `-v, --verbose` | Print each processed message. |
 | `-q, --quiet` | Suppress per-mailbox summary lines. |
 
