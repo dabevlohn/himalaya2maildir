@@ -1,6 +1,6 @@
 [package]
 name = "himalaya-maildir"
-version = "v0.1.3"
+version = "0.1.3"
 edition = "2021"
 description = "Fetch messages through Himalaya CLI v3 and store them in Maildir format for notmuch"
 license = "MIT"
