@@ -61,11 +61,11 @@ jobs:
 
       - name: Test
         #working-directory: himalaya-maildir
-        run: cargo test --locked --all-targets
+        run: cargo test --all-targets
 
       - name: Clippy
         #working-directory: himalaya-maildir
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
   build:
     name: Build ${{ matrix.target }}
@@ -125,7 +125,7 @@ jobs:
           if [ -n "${LINKER_VAR:-}" ] && [ -n "${LINKER:-}" ]; then
             export "${LINKER_VAR}=${LINKER}"
           fi
-          cargo build --release --locked --target "${{ matrix.target }}" --bin himalaya-maildir
+          cargo build --release --target "${{ matrix.target }}" --bin himalaya-maildir
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
