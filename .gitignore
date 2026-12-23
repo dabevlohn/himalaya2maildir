@@ -1,0 +1,6 @@
+# Direnv
+.envrc
+.direnv/
+
+# Rust crate build directory
+target/
