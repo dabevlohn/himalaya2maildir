@@ -84,18 +84,6 @@ jobs:
             apt: musl-tools
             linker_var: CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER
             linker: musl-gcc
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            ext: tar.gz
-            apt: gcc-aarch64-linux-gnu
-            linker_var: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER
-            linker: aarch64-linux-gnu-gcc
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            ext: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            ext: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
