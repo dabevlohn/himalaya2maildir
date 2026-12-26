@@ -4,6 +4,9 @@ version = "0.1.8"
 edition = "2021"
 description = "Fetch messages through Himalaya CLI v3 and store them in Maildir format for notmuch"
 license = "MIT"
+repository = "https://github.com/dabevlohn/himalaya2maildir"
+readme = "README.md"
+keywords = ["email", "jmap", "maildir", "notmuch"]
 
 [dependencies]
 anyhow = "1"
